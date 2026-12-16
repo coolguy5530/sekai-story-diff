@@ -1,0 +1,289 @@
+name: Check for a new asset version
+
+# There is nothing to subscribe to: Colorful Palette publish no feed, and their public
+# version endpoint returns only the assetbundle host handshake. Sekai-World get the
+# version by running an authenticated game client on a timer, so we poll the file that
+# client produces. Their bot commits mostly at 07:30 UTC, so run shortly after — a
+# release then lands here within the hour rather than drifting up to a day behind.
+on:
+  schedule:
+    - cron: "10 8 * * *"
+  workflow_dispatch:
+    inputs:
+      # `detect` only reports a change for a version it has not indexed, so once a
+      # release is recorded there is no way back into the render job: the index says
+      # the work is done and the payload says otherwise. That gap is only visible when
+      # the render fails on its own, which is precisely when it needs re-running.
+      # Rerunning the failed run is not the answer — it replays the original commit and
+      # the workflow file that came with it, so it cannot pick up the fix.
+      force_render:
+        description: "Render and publish even when no new version was detected"
+        type: boolean
+        default: false
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  detect:
+    name: Detect and diff
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      # the base set only: live2d-py has no Linux wheel, and detection does not render
+      - run: uv sync
+
+      - name: Is there a new asset version?
+        id: check
+        # exit 10 means "new"; anything else non-zero is a real failure
+        run: |
+          set +e
+          uv run python scripts/check_new_version.py --github
+          code=$?
+          set -e
+          if [ "$code" != "0" ] && [ "$code" != "10" ]; then exit "$code"; fi
+
+      - name: Index it
+        if: steps.check.outputs.new == 'true'
+        run: |
+          uv run python scripts/build_version_index.py --append \
+            "${{ steps.check.outputs.version }}" "${{ steps.check.outputs.hash }}" \
+            "$(date -u +%F)"
+
+      - name: Refresh EN master titles
+        if: steps.check.outputs.new == 'true'
+        run: uv run python scripts/refresh_master.py
+
+      # 211 one-byte probes for a new release, and every cell is immutable so nothing
+      # already known is re-fetched
+      - name: Fingerprint the new release
+        if: steps.check.outputs.new == 'true'
+        run: uv run python scripts/fingerprint_bundles.py --workers 4
+
+      - name: Confirm candidates by diffing them
+        id: diff
+        if: steps.check.outputs.new == 'true'
+        run: |
+          before=$(ls data/transitions/*.json 2>/dev/null | wc -l | tr -d ' ')
+          uv run python scripts/diff_transitions.py
+          after=$(ls data/transitions/*.json 2>/dev/null | wc -l | tr -d ' ')
+          echo "changed=$([ "$after" -gt "$before" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "$before -> $after confirmed transitions"
+
+      # Commit even when nothing changed: the fingerprints and the version index moved,
+      # and — more importantly — GitHub disables scheduled workflows after 60 days of
+      # repository inactivity. 18 of 41 releases changed nothing, so without this the
+      # scheduler could switch itself off during a quiet stretch, silently.
+      - name: Record what we learned
+        if: steps.check.outputs.new == 'true'
+        run: |
+          git config user.name "sekai-story-diff bot"
+          git config user.email "actions@github.com"
+          # Stage the whole directory rather than a list of paths. `git add a b c` is
+          # atomic: one pathspec matching nothing aborts the command and stages *none*
+          # of the rest. data/versions_etag.json was exactly that — check_new_version.py
+          # only writes the etag when the version is NOT new, so on every run that
+          # reaches this step the file is absent, and it is untracked, so it never came
+          # into existence to fix itself. git add exited 128, `|| true` hid it, and
+          # `git diff --cached --quiet` then passed because nothing was staged: the
+          # index, the fingerprints and every new payload were dropped on the floor
+          # under a green tick. .gitignore already whitelists precisely what belongs
+          # here, so -A on the directory stages the right set and cannot go stale.
+          git add -A data
+          git diff --cached --quiet || git commit -m "Index asset version ${{ steps.check.outputs.version }}"
+          git push
+
+      - name: Heartbeat so the scheduler is not disabled
+        if: steps.check.outputs.new != 'true'
+        run: |
+          last=$(git log -1 --format=%ct)
+          age=$(( ($(date -u +%s) - last) / 86400 ))
+          echo "last commit was $age days ago"
+          if [ "$age" -ge 30 ]; then
+            git config user.name "sekai-story-diff bot"
+            git config user.email "actions@github.com"
+            date -u +%FT%TZ > data/last_checked.txt
+            git add data/last_checked.txt
+            git commit -m "Heartbeat: still watching for new asset versions"
+            git push
+          fi
+
+  render:
+    name: Render and publish
+    needs: detect
+    if: needs.detect.outputs.changed == 'true' || inputs.force_render
+    # Windows, not Linux: live2d-py ships no Linux wheel and its CMakeLists has no
+    # Linux branch, so the Cubism binding cannot be built there. A GitHub-hosted
+    # Windows runner is free for public repos, which is why this needs no VM.
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write   # for Workload Identity Federation; no key is stored anywhere
+      actions: write    # to dispatch the Pages deploy this job's own push cannot trigger
+    env:
+      # Every script reads and writes text at the platform default, which is UTF-8 on
+      # the Linux and macOS this was written on and cp1252 here. The scenarios are
+      # Japanese, so on Windows the first read_text() of a transition payload dies on
+      # byte 0x81 — and past it lie sixty more call sites and data.json, written back
+      # out. UTF-8 mode fixes the default itself rather than sixty signatures, and is
+      # inherited by the fetcher subprocess ensure_scenarios spawns.
+      PYTHONUTF8: "1"
+    steps:
+      # main's tip, not the run's SHA. The payload this job exists to render is written
+      # by `detect` and pushed *during* this run, so the commit that triggered us does
+      # not contain it. Checking out that commit gives a tree with no new transition:
+      # the build finds nothing to draw, "nothing new to publish" passes, and the
+      # release is quietly skipped — or the render does commit and the push is rejected
+      # as non-fast-forward, because origin has moved on and this checkout has not.
+      # Rerunning a failed job replays the original SHA too, so without this a rerun
+      # can never see a fix pushed after the failure.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --group render
+
+      # The runner has no GPU and Windows' fallback is OpenGL 1.1, which cannot compile
+      # Cubism's #version 120 shaders. Mesa's llvmpipe gives a 4.5 *compatibility*
+      # profile, which can. It must sit next to python.exe — Windows resolves
+      # opengl32.dll from the executable's directory, not the working directory.
+      - name: Install Mesa software GL
+        run: |
+          curl -L -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/25.0.3/mesa3d-25.0.3-release-msvc.7z
+          7z x mesa.7z -omesa
+          $py = Split-Path (Get-Command python).Source
+          $dll = Get-ChildItem -Recurse mesa -Filter opengl32.dll |
+            Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $dll) { throw "no x64 opengl32.dll in the Mesa archive" }
+          Copy-Item $dll.FullName -Destination $py -Force
+          Get-ChildItem -Recurse mesa -Filter "libgallium_wgl.dll" |
+            Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName -Destination $py -Force }
+          echo "GALLIUM_DRIVER=llvmpipe" >> $env:GITHUB_ENV
+
+      # Models are ~3 MB each and motions are fetched one file at a time, so a cold
+      # cache turns a two-minute render into a long one and hammers the mirror.
+      - name: Cache Live2D models, motions and media
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/live2d
+            data/media
+            data/jp_assets
+            data/official
+          key: live2d-${{ runner.os }}-${{ hashFiles('data/transitions.json') }}
+          restore-keys: live2d-${{ runner.os }}-
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/280270579854/locations/global/workloadIdentityPools/github/providers/github-actions"
+          service_account: "github-ci@sekai-story-diff.iam.gserviceaccount.com"
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Sprites are no longer in the repo, so without this a fresh runner would treat
+      # every pose as new and redraw all of them instead of the release's handful.
+      - name: Pull existing media
+        run: gcloud storage rsync gs://sekai-story-diff-assets web/public --recursive --quiet
+
+      # data/official is 543 MB and untracked, so a cold cache has none of it. Only the
+      # 62 files the payloads actually reference are needed, not the whole thing.
+      - name: Ensure the scenario data the build reads
+        run: uv run python scripts/ensure_scenarios.py
+
+      - name: Render
+        run: |
+          uv run python scripts/build_web_gallery.py --changes "data/transitions/*.json"
+
+      # Refuse to publish a payload whose sprites are missing: with "hide until
+      # rendered" a partial deploy looks identical to a healthy site.
+      #
+      # --pending-upload-ok because this runs *before* the rsync below: everything the
+      # render step just drew is local-only by definition, and demanding it already be
+      # in the bucket would fail the job precisely when it did some work. Off CI the
+      # default applies and an unpublished asset is an error, which is the case that
+      # actually bites — a laptop build leaves new media on disk, gitignored, and
+      # commits a payload pointing at objects the bucket has never held.
+      - name: Every referenced asset must exist
+        run: uv run python scripts/verify_payload.py --pending-upload-ok
+
+      # Upload before committing: the payload must never reference a sprite that is
+      # not yet fetchable. Immutable caching is only safe because the filenames are
+      # hashes of the bytes.
+      - name: Upload new media
+        run: |
+          gcloud storage rsync web/public gs://sekai-story-diff-assets --recursive --quiet
+          gcloud storage objects update "gs://sekai-story-diff-assets/**" --cache-control="public, max-age=31536000, immutable" --quiet
+
+      - name: Commit and publish
+        id: publish
+        run: |
+          git config user.name "sekai-story-diff bot"
+          git config user.email "actions@github.com"
+          git add web/src/data.json
+          # `git diff --quiet` says what it found through its exit status and prints
+          # nothing at all. PowerShell's `if` tests the *output* of a native command,
+          # not its status, so `if (git diff --cached --quiet)` read an empty stdout as
+          # false every single time: the "nothing new" branch was unreachable and every
+          # render fell through to commit and push whether or not anything had changed.
+          # That stayed invisible while the last command was a push that answered
+          # "Everything up-to-date" and exited 0.
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            echo "nothing new to publish"
+          } else {
+            # a forced render has no detected version to name: it is re-rendering a
+            # payload some earlier run already indexed
+            git commit -m "Render ${{ needs.detect.outputs.version || 'the pending payload' }}"
+            if ($LASTEXITCODE -ne 0) { throw "commit failed" }
+            git push
+            if ($LASTEXITCODE -ne 0) { throw "push failed" }
+            "pushed=true" >> $env:GITHUB_OUTPUT
+          }
+
+      # The commit above lands on main and the site goes on serving the build before it.
+      # A push authenticated with GITHUB_TOKEN deliberately does not start another
+      # workflow — that is GitHub's guard against a run triggering itself for ever — so
+      # deploy.yml, which listens for pushes, never hears this one. Every data.json
+      # until now arrived by a human push, so nothing noticed. workflow_dispatch is the
+      # documented exception to that guard, and deploy.yml already accepts it.
+      - name: Deploy the site
+        if: steps.publish.outputs.pushed == 'true'
+        run: gh workflow run deploy.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  report-failure:
+    name: Report failure
+    needs: [detect, render]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      # With "hide until rendered", a silent failure means the site quietly
+      # under-reports while looking perfectly healthy. Never fail quietly.
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.create({
+              ...context.repo,
+              title: `Auto-update failed for ${{ needs.detect.outputs.version || 'unknown version' }}`,
+              body: `The scheduled update run failed.\n\n${url}\n\n`
+                  + `The site hides changed lines until their scenes are rendered, so until `
+                  + `this is fixed it under-reports what changed.`,
+              labels: ["automation"],
+            });
