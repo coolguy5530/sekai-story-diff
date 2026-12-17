@@ -27,7 +27,7 @@
    "event_id": 189,
    "kind": "event",
    "chapter_no": null,
-   "name_en": "",
+   "name_en": "Finding the True Ending, Together",
    "name_jp": "ともに、トゥルールートを目指して",
    "unit": "mixed",
    "arc_slug": "0189-tomoni-touruuruuto-wo-mezashi-te",
@@ -36,7 +36,7 @@
     {
      "scenario_id": "event_189_01",
      "episode_no": 1,
-     "title_en": "",
+     "title_en": "An Everyday Scene",
      "title_jp": "いつもどおりの光景",
      "lines_old": 61,
      "lines_new": 61,
@@ -717,7 +717,7 @@
     {
      "scenario_id": "event_189_02",
      "episode_no": 2,
-     "title_en": "",
+     "title_en": "An Unexpected Invitation",
      "title_jp": "予想外のお誘い",
      "lines_old": 89,
      "lines_new": 89,
@@ -1706,7 +1706,7 @@
     {
      "scenario_id": "event_189_03",
      "episode_no": 3,
-     "title_en": "",
+     "title_en": "Into the Future",
      "title_jp": "近未来の中へ",
      "lines_old": 79,
      "lines_new": 79,
@@ -2585,7 +2585,7 @@
     {
      "scenario_id": "event_189_04",
      "episode_no": 4,
-     "title_en": "",
+     "title_en": "You Deserve Kindness Too",
      "title_jp": "優しいあなたにも",
      "lines_old": 73,
      "lines_new": 73,
@@ -3398,7 +3398,7 @@
     {
      "scenario_id": "event_189_05",
      "episode_no": 5,
-     "title_en": "",
+     "title_en": "A Sudden Visitor",
      "title_jp": "突然の来訪者",
      "lines_old": 114,
      "lines_new": 114,
@@ -4662,7 +4662,7 @@
     {
      "scenario_id": "event_189_06",
      "episode_no": 6,
-     "title_en": "",
+     "title_en": "Adventure Into the Unknown",
      "title_jp": "未知の冒険",
      "lines_old": 143,
      "lines_new": 143,
@@ -6245,7 +6245,7 @@
     {
      "scenario_id": "event_189_07",
      "episode_no": 7,
-     "title_en": "",
+     "title_en": "Choosing the Right Path",
      "title_jp": "選び取る道は",
      "lines_old": 119,
      "lines_new": 119,
@@ -7564,7 +7564,7 @@
     {
      "scenario_id": "event_189_08",
      "episode_no": 8,
-     "title_en": "",
+     "title_en": "Shared Feelings",
      "title_jp": "重なる想い",
      "lines_old": 51,
      "lines_new": 51,
