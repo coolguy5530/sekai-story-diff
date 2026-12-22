@@ -450,6 +450,10 @@
    {
     "new": "6.1.1.0",
     "old": "6.1.0.1"
+   },
+   {
+    "new": "6.2.0.1",
+    "old": "6.1.51.20"
    }
   ],
   "scenario/unitstory/school-refusal-story-chapter": [
@@ -779,6 +783,11 @@
    "date": "2026-12-17",
    "hash": "1fb83d11-1ea4-4bac-ab60-c7ef8b1129d2",
    "version": "6.1.51.20"
+  },
+  {
+   "date": "2026-12-22",
+   "hash": "931bd1dc-dbdb-481d-b653-6d46936ea5bb",
+   "version": "6.2.0.1"
   }
  ]
 }

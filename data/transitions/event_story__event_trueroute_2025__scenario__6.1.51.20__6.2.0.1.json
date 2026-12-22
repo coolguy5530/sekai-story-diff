@@ -1,0 +1,92 @@
+{
+ "comparison": {
+  "old_asset_version": "6.1.51.20",
+  "new_asset_version": "6.2.0.1",
+  "old_released_at": "2026-12-17",
+  "new_released_at": "2026-12-22",
+  "region": "en",
+  "source": "official game CDN (n-production-*-assetbundle.sekai-en.com)"
+ },
+ "totals": {
+  "events_changed": 1,
+  "episodes_changed": 2,
+  "changed_lines": 3,
+  "by_kind": {
+   "text": 3
+  },
+  "by_lang": {
+   "rewrite": 3
+  },
+  "rewrite_lines": 3
+ },
+ "events": [
+  {
+   "event_id": 189,
+   "kind": "event",
+   "chapter_no": null,
+   "name_en": "Finding the True Ending, Together",
+   "name_jp": "ともに、トゥルールートを目指して",
+   "unit": "mixed",
+   "arc_slug": "0189-tomoni-touruuruuto-wo-mezashi-te",
+   "bundle": "event_story/event_trueroute_2025/scenario",
+   "episodes": [
+    {
+     "scenario_id": "event_189_06",
+     "episode_no": 6,
+     "title_en": "Adventure Into the Unknown",
+     "title_jp": "未知の冒険",
+     "lines_old": 143,
+     "lines_new": 143,
+     "changes": [
+      {
+       "talk_index_old": 5,
+       "talk_index_new": 5,
+       "kind": "text",
+       "speaker_old": "Kohane",
+       "speaker_new": "Kohane",
+       "old": "Hehe. That actually felt kind of good..",
+       "new": "Hehe. That actually felt kind of good.",
+       "ratio": 1.0,
+       "lang": "rewrite"
+      },
+      {
+       "talk_index_old": 76,
+       "talk_index_new": 76,
+       "kind": "text",
+       "speaker_old": "Mafuyu",
+       "speaker_new": "Mafuyu",
+       "old": "Do you see them, Asuzawa?",
+       "new": "Do you see them, Azusawa?",
+       "ratio": 0.913,
+       "lang": "rewrite"
+      }
+     ]
+    },
+    {
+     "scenario_id": "event_189_07",
+     "episode_no": 7,
+     "title_en": "Choosing the Right Path",
+     "title_jp": "選び取る道は",
+     "lines_old": 119,
+     "lines_new": 119,
+     "changes": [
+      {
+       "talk_index_old": 54,
+       "talk_index_new": 54,
+       "kind": "text",
+       "speaker_old": "Mafuyu",
+       "speaker_new": "Mafuyu",
+       "old": "Asuzawa, you're up.",
+       "new": "Azusawa, you're up.",
+       "ratio": 0.875,
+       "lang": "rewrite"
+      }
+     ]
+    }
+   ],
+   "total_changes": 3,
+   "text_changes": 3
+  }
+ ],
+ "bundles_only_in_new": []
+}
